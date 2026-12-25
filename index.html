@@ -1,0 +1,73 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>طلال مع مجهولين</title>
+<style>
+:root{--bg:#171a2b;--card:#222640;--me:#f2c14e;--txt:#eef0fa;--dim:#9aa0c3}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--txt);font:16px/1.6 system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column;max-width:720px;margin:auto;padding:12px;gap:10px}
+header{display:flex;justify-content:space-between;align-items:center}h1{font-size:1.5rem}small,#status{color:var(--dim)}
+button,input{font:inherit;border:0;border-radius:12px;padding:10px 14px;background:var(--card);color:var(--txt)}
+button{cursor:pointer}.main{background:var(--me);color:#1b1b1b;font-weight:700}
+#gate{margin:auto;display:grid;gap:12px;width:min(360px,100%);text-align:center}
+#chat{flex:1;display:flex;flex-direction:column;gap:8px;min-height:0}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;background:#111322;border-radius:16px;padding:12px}
+.m{max-width:80%;padding:8px 12px;border-radius:14px;background:var(--card);align-self:flex-end;overflow-wrap:anywhere}
+.m.me{background:var(--me);color:#1b1b1b;align-self:flex-start}.n{align-self:center;color:var(--dim);font-size:.9rem}
+.row{display:flex;gap:6px;flex-wrap:wrap}#form input{flex:1;min-width:0}
+#ad{border:1px dashed var(--dim);border-radius:12px;text-align:center;color:var(--dim);padding:8px}
+</style></head><body>
+<header><h1>طلال مع مجهولين</h1><small>المتصلون: <b id="n">—</b></small></header>
+<div id="ad">مساحة إعلانية</div>
+<div id="gate">
+<p>تحدّث مع شخص مجهول دون حساب.</p>
+<input id="name" maxlength="20" placeholder="اسم مستعار (اختياري)">
+<input id="code" placeholder="رمز الاشتراك (اختياري)">
+<label><input type="checkbox" id="age"> عمري 18 سنة أو أكثر، وأوافق على عدم الإساءة</label>
+<button class="main" id="start">ابدأ محادثة</button>
+<small>لا تشارك معلوماتك الشخصية. لا نحفظ المحادثات، إلا آخر رسائل من يُبلَّغ عنه.</small>
+</div>
+<div id="chat" hidden>
+<div id="status"></div><div id="log" aria-live="polite"></div>
+<div class="row"><button class="main" data-a="next">التالي</button><button data-a="stop">إنهاء</button><button data-a="block">حظر</button><button data-a="report">إبلاغ</button></div>
+<form id="form" class="row"><input id="text" maxlength="500" placeholder="اكتب رسالتك" autocomplete="off"><button class="main">إرسال</button></form>
+</div>
+<script>
+const $=i=>document.getElementById(i);let token,es,last=0;
+function add(t,c){const d=document.createElement('div');d.className=c;d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
+const post=(p,d={})=>fetch('/'+p,{method:'POST',body:JSON.stringify({token,...d})});
+const status=t=>$('status').textContent=t;
+$('start').onclick=async()=>{
+  if(!$('age').checked)return alert('يجب الموافقة أولًا');
+  $('start').disabled=true;
+  try{
+    const r=await post('join',{name:$('name').value,code:$('code').value.trim()}),j=await r.json();
+    if(!r.ok)return alert(j.error||'تعذر الاتصال');
+    token=j.token;$('ad').hidden=j.premium;$('gate').hidden=true;$('chat').hidden=false;
+    let first=true;
+    es=new EventSource('/events?t='+token);
+    es.onopen=()=>{if(first){first=false;post('next')}};
+    es.onmessage=e=>on(JSON.parse(e.data));
+    es.onerror=()=>{es.close();back('انقطع الاتصال')};
+  }catch{alert('تعذر الاتصال')}finally{$('start').disabled=false}
+};
+function back(t){$('chat').hidden=true;$('gate').hidden=false;$('n').textContent='—';alert(t)}
+function on(m){
+  if(m.type==='online')$('n').textContent=m.n;
+  if(m.type==='waiting'){$('log').textContent='';status('نبحث لك عن شخص…')}
+  if(m.type==='matched'){$('log').textContent='';status('متصل: '+m.name+(m.premium?' ★':''))}
+  if(m.type==='msg')add(m.text,'m');
+  if(m.type==='sent')add(m.text,'m me');
+  if(m.type==='notice')add(m.text,'n');
+  if(m.type==='left'){status('غير متصل');add('غادر الطرف الآخر. اضغط «التالي».','n')}
+  if(m.type==='idle'){status('أنهيت المحادثة');if(m.text)add(m.text,'n')}
+  if(m.type==='typing'){const s=$('status');s.dataset.t||=s.textContent;s.textContent='يكتب الآن…';clearTimeout(last);last=setTimeout(()=>{if(s.textContent==='يكتب الآن…')s.textContent=s.dataset.t;delete s.dataset.t},1500)}
+  else if(m.type!=='online')delete $('status').dataset.t;
+  if(m.type==='banned'){es.close();back('تم حظرك مؤقتًا')}
+}
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
+  const a=b.dataset.a,d={};
+  if(a==='report'){const r=prompt('سبب البلاغ');if(r===null)return;d.reason=r}
+  post(a,d);
+});
+let typed=0;$('text').oninput=()=>{if(Date.now()-typed>1000){typed=Date.now();post('typing')}};
+$('form').onsubmit=e=>{e.preventDefault();post('msg',{text:$('text').value});$('text').value=''};
+</script></body></html>
